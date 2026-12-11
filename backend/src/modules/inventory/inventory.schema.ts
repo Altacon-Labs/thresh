@@ -67,6 +67,63 @@ export class InventoryValuation {
 }
 
 @Schema({ _id: false })
+export class InventoryDocument {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true })
+  type: string;
+
+  @Prop({ required: true })
+  reference: string;
+
+  @Prop({ required: true })
+  evidenceHash: string;
+
+  @Prop({ required: true })
+  uploadedBy: string;
+
+  @Prop({ required: true })
+  recordedAt: Date;
+}
+
+@Schema({ _id: false })
+export class CustodyRecord {
+  @Prop({ required: true })
+  id: string;
+
+  @Prop({ required: true, enum: ['deposit', 'withdrawal', 'confirmation', 'adjustment'] })
+  action: 'deposit' | 'withdrawal' | 'confirmation' | 'adjustment';
+
+  @Prop({ required: true })
+  quantity: number;
+
+  @Prop({ required: true })
+  unit: 'kg' | 'unit';
+
+  @Prop({ required: true })
+  facilityName: string;
+
+  @Prop()
+  facilityReference?: string;
+
+  @Prop({ required: true })
+  countryCode: string;
+
+  @Prop({ required: true })
+  custodianActorId: string;
+
+  @Prop({ required: true })
+  recordedAt: Date;
+
+  @Prop({ required: true })
+  reference: string;
+
+  @Prop()
+  note?: string;
+}
+
+@Schema({ _id: false })
 export class InventoryLifecycleEvent {
   @Prop({ type: String, required: true, enum: [...assetLifecycleStatuses] })
   previousStatus: AssetLifecycleStatus;
@@ -148,11 +205,34 @@ export class InventoryLot {
 
   @Prop({ type: [SchemaFactory.createForClass(InventoryLifecycleEvent)], default: [] })
   lifecycleEvents: InventoryLifecycleEvent[];
+
+  @Prop({ type: [SchemaFactory.createForClass(InventoryDocument)], default: [] })
+  documents: InventoryDocument[];
+
+  @Prop({ type: [SchemaFactory.createForClass(CustodyRecord)], default: [] })
+  custodyRecords: CustodyRecord[];
+
+  @Prop()
+  reconciledQuantityKg?: number;
+
+  @Prop()
+  reconciledQuantity?: number;
+
+  @Prop()
+  custodyConfirmedAt?: Date;
+
+  @Prop()
+  eligibilityCheckedAt?: Date;
+
+  @Prop({ type: [String], default: [] })
+  eligibilityReasons: string[];
 }
 
 export type InventoryLotDocument = HydratedDocument<InventoryLot>;
 export const InventoryLotSchema = SchemaFactory.createForClass(InventoryLot);
 InventoryLotSchema.index({ workspaceId: 1, receiptNumber: 1 }, { unique: true });
+InventoryLotSchema.index({ workspaceId: 1, countryCode: 1, category: 1, status: 1 });
+InventoryLotSchema.index({ workspaceId: 1, 'custodyRecords.facilityReference': 1 });
 InventoryLotSchema.index(
   { workspaceId: 1, assetIdentifier: 1 },
   { unique: true, partialFilterExpression: { category: 'equipment' } },

@@ -1,7 +1,14 @@
 import { Body, Controller, Get, Headers, HttpCode, Module, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { MongooseModule } from '@nestjs/mongoose';
-import { RecordStellarProofDto, RecordValuationDto, RegisterLotDto, ReviewLotDto } from './inventory.dto';
+import {
+  RecordCustodyDto,
+  RecordDocumentDto,
+  RecordStellarProofDto,
+  RecordValuationDto,
+  RegisterLotDto,
+  ReviewLotDto,
+} from './inventory.dto';
 import { InventoryGuard, InventoryRequest } from './inventory.guard';
 import { InventoryLot, InventoryLotSchema } from './inventory.schema';
 import { InventoryService } from './inventory.service';
@@ -59,6 +66,21 @@ class InventoryController {
   @Post('lots/:id/reviews')
   review(@Req() request: InventoryRequest, @Param('id') id: string, @Body() dto: ReviewLotDto) {
     return this.inventory.review(request.inventoryActor, id, dto);
+  }
+
+  @Post('lots/:id/documents')
+  recordDocument(@Req() request: InventoryRequest, @Param('id') id: string, @Body() dto: RecordDocumentDto) {
+    return this.inventory.recordDocument(request.inventoryActor, id, dto);
+  }
+
+  @Post('lots/:id/custody')
+  recordCustody(@Req() request: InventoryRequest, @Param('id') id: string, @Body() dto: RecordCustodyDto) {
+    return this.inventory.recordCustody(request.inventoryActor, id, dto);
+  }
+
+  @Post('lots/:id/eligibility/check')
+  checkEligibility(@Req() request: InventoryRequest, @Param('id') id: string) {
+    return this.inventory.checkEligibility(request.inventoryActor, id);
   }
 
   @Post('lots/:id/valuations')

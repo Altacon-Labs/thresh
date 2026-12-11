@@ -94,6 +94,54 @@ export class ReviewLotDto {
   inspectedAt: string;
 }
 
+export class RecordCustodyDto {
+  @IsIn(['deposit', 'withdrawal', 'confirmation', 'adjustment'])
+  action: 'deposit' | 'withdrawal' | 'confirmation' | 'adjustment';
+
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  quantity: number;
+
+  @IsIn(['kg', 'unit'])
+  unit: 'kg' | 'unit';
+
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(120)
+  facilityName: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/)
+  facilityReference?: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/)
+  reference: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(500)
+  note?: string;
+}
+
+export class RecordDocumentDto {
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(80)
+  type: string;
+
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/)
+  reference: string;
+
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/i)
+  evidenceHash: string;
+}
+
 export class RecordStellarProofDto {
   @IsString()
   @Matches(/^[a-f0-9]{64}$/i)

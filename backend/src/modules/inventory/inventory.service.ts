@@ -8,7 +8,13 @@ import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { isObjectIdOrHexString, Model } from 'mongoose';
 import { inventoryUnit } from './inventory-category';
-import { RecordValuationDto, RegisterLotDto, ReviewLotDto } from './inventory.dto';
+import {
+  RecordCustodyDto,
+  RecordDocumentDto,
+  RecordValuationDto,
+  RegisterLotDto,
+  ReviewLotDto,
+} from './inventory.dto';
 import { InventoryActor } from './inventory.guard';
 import { InventoryLot, InventoryLotDocument } from './inventory.schema';
 import { resolveJurisdiction, resolveJurisdictionForConfig } from './inventory-jurisdiction';
@@ -140,6 +146,129 @@ export class InventoryService {
     if (lot) return this.present(lot);
     if (!(await this.lots.exists(scope))) throw new NotFoundException('Inventory lot not found');
     throw new ConflictException('This lot is no longer available for that review');
+  }
+
+  async recordDocument(actor: InventoryActor, id: string, dto: RecordDocumentDto) {
+    if (!hasInventoryPermission(actor, 'assets.submit') && !hasInventoryPermission(actor, 'assets.register')) {
+      throw new ForbiddenException('Asset owner or operator access is required');
+    }
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
+
+    const now = new Date();
+    const document = {
+      id: createHash('sha256').update(JSON.stringify([actor.id, dto.type, dto.reference, dto.evidenceHash])).digest('hex'),
+      type: dto.type.trim(),
+      reference: dto.reference,
+      evidenceHash: dto.evidenceHash.toLowerCase(),
+      uploadedBy: actor.id,
+      recordedAt: now,
+    };
+    const updated = await this.lots.findOneAndUpdate(
+      { _id: id, workspaceId: actor.workspaceId },
+      { $push: {
+        documents: document,
+        lifecycleEvents: {
+          previousStatus: 'submitted', nextStatus: 'under_review', actorId: actor.id,
+          reason: `Document recorded: ${dto.type.trim()}`, recordedAt: now,
+        },
+      } },
+      { new: true, runValidators: true },
+    ).exec();
+    if (!updated) throw new NotFoundException('Inventory lot not found');
+    return this.present(updated);
+  }
+
+  async recordCustody(actor: InventoryActor, id: string, dto: RecordCustodyDto) {
+    if (!hasInventoryPermission(actor, 'custody.confirm')) {
+      throw new ForbiddenException('Custodian access is required');
+    }
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
+
+    const lot = await this.lots.findOne({ _id: id, workspaceId: actor.workspaceId }).exec();
+    if (!lot) throw new NotFoundException('Inventory lot not found');
+
+    const category = lot.category ?? 'maize';
+    const unit = inventoryUnit(category);
+    if (dto.unit !== unit) throw new BadRequestException(`Use the asset quantity unit: ${unit}`);
+
+    const reconciledField = unit === 'kg' ? 'reconciledQuantityKg' : 'reconciledQuantity';
+    const registeredQuantity = unit === 'kg' ? lot.quantityKg : lot.quantity;
+    let reconciled = (lot as any)[reconciledField] ?? registeredQuantity ?? 0;
+
+    if (dto.action === 'deposit') reconciled += dto.quantity;
+    if (dto.action === 'withdrawal') reconciled -= dto.quantity;
+    if (dto.action === 'adjustment') reconciled = dto.quantity;
+    if (reconciled < 0) throw new ConflictException('Custody reconciliation cannot produce a negative quantity');
+
+    const now = new Date();
+    const record = {
+      id: createHash('sha256').update(JSON.stringify([actor.id, dto.reference, dto.action, dto.quantity, now.toISOString()])).digest('hex'),
+      action: dto.action,
+      quantity: dto.quantity,
+      unit,
+      facilityName: dto.facilityName.trim(),
+      facilityReference: dto.facilityReference,
+      countryCode: lot.countryCode ?? resolveJurisdiction(lot.countryCode).countryCode,
+      custodianActorId: actor.id,
+      recordedAt: now,
+      reference: dto.reference,
+      note: dto.note?.trim(),
+    };
+
+    const update: any = {
+      $set: { [reconciledField]: reconciled },
+      $push: { custodyRecords: record },
+    };
+    if (dto.action === 'confirmation') {
+      update.$set.custodyConfirmedAt = now;
+      update.$push.lifecycleEvents = {
+        previousStatus: lot.status,
+        nextStatus: lot.status === 'verified' ? 'pending_custody_confirmation' : lot.status,
+        actorId: actor.id,
+        reason: `Custody confirmed at ${dto.facilityName.trim()}`,
+        recordedAt: now,
+      };
+    }
+
+    const updated = await this.lots.findOneAndUpdate(
+      { _id: id, workspaceId: actor.workspaceId },
+      update,
+      { new: true, runValidators: true },
+    ).exec();
+    if (!updated) throw new ConflictException('The custody record changed while it was being reconciled');
+    return this.present(updated);
+  }
+
+  async checkEligibility(actor: InventoryActor, id: string) {
+    if (!hasInventoryPermission(actor, 'accounts.manage') && !hasInventoryPermission(actor, 'assets.approve_eligibility') && !hasInventoryPermission(actor, 'assets.valuate')) {
+      throw new ForbiddenException('Institutional administrator or lender access is required');
+    }
+    if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
+
+    const lot = await this.lots.findOne({ _id: id, workspaceId: actor.workspaceId }).exec();
+    if (!lot) throw new NotFoundException('Inventory lot not found');
+
+    const unit = inventoryUnit(lot.category ?? 'maize');
+    const reconciled = unit === 'kg' ? lot.reconciledQuantityKg : lot.reconciledQuantity;
+    const registered = unit === 'kg' ? lot.quantityKg : lot.quantity;
+    const reasons: string[] = [];
+    if (lot.status !== 'verified' && lot.status !== 'legally_approved') reasons.push('A current verification is required');
+    if (!lot.custodyConfirmedAt) reasons.push('Custody confirmation is required');
+    if (!lot.valuations?.length) reasons.push('A valuation is required');
+    if (!lot.documents?.length) reasons.push('Supporting documents are required');
+    if ((reconciled ?? registered ?? 0) <= 0) reasons.push('A reconciled positive quantity is required');
+
+    const updated = await this.lots.findOneAndUpdate(
+      { _id: id, workspaceId: actor.workspaceId },
+      { $set: { eligibilityCheckedAt: new Date(), eligibilityReasons: reasons } },
+      { new: true, runValidators: true },
+    ).exec();
+    if (!updated) throw new ConflictException('The asset changed while eligibility was being checked');
+    return {
+      eligible: reasons.length === 0,
+      reasons,
+      checkedAt: updated.eligibilityCheckedAt,
+    };
   }
 
   async prepareStellarProof(actor: InventoryActor, id: string) {
@@ -299,6 +428,31 @@ export class InventoryService {
       status: lot.status,
       verificationExpiresAt: lot.verificationExpiresAt,
       verificationCurrent,
+      reconciledQuantity: lot.reconciledQuantity ?? lot.reconciledQuantityKg,
+      custodyConfirmedAt: lot.custodyConfirmedAt,
+      eligibilityCheckedAt: lot.eligibilityCheckedAt,
+      eligibilityReasons: lot.eligibilityReasons ?? [],
+      custodyRecords: (lot.custodyRecords ?? []).map((record) => ({
+        id: record.id,
+        action: record.action,
+        quantity: record.quantity,
+        unit: record.unit,
+        facilityName: record.facilityName,
+        facilityReference: record.facilityReference,
+        countryCode: record.countryCode,
+        custodianActorId: record.custodianActorId,
+        recordedAt: record.recordedAt,
+        reference: record.reference,
+        note: record.note,
+      })),
+      documents: (lot.documents ?? []).map((document) => ({
+        id: document.id,
+        type: document.type,
+        reference: document.reference,
+        evidenceHash: document.evidenceHash,
+        uploadedBy: document.uploadedBy,
+        recordedAt: document.recordedAt,
+      })),
       valuations: (lot.valuations ?? []).map((valuation) => {
         const price = valuation.priceKoboPerUnit ?? valuation.priceKoboPerKg;
         return {

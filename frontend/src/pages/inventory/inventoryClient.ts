@@ -18,6 +18,29 @@ export const roleLabels: Record<Role, string> = {
 };
 export type Actor = { id: string; role: Role; stellarAccount?: string; walletAddress?: string };
 export type StellarProof = { account: string; dataName: string; dataValue: string };
+export type CustodyRecord = {
+  id: string;
+  action: "deposit" | "withdrawal" | "confirmation" | "adjustment";
+  quantity: number;
+  unit: "kg" | "unit";
+  facilityName: string;
+  facilityReference?: string;
+  countryCode: string;
+  custodianActorId: string;
+  recordedAt: string;
+  reference: string;
+  note?: string;
+};
+
+export type AssetDocument = {
+  id: string;
+  type: string;
+  reference: string;
+  evidenceHash: string;
+  uploadedBy: string;
+  recordedAt: string;
+};
+
 export type Lot = {
   id: string;
   receiptNumber: string;
@@ -36,6 +59,12 @@ export type Lot = {
   status: "pending" | Decision;
   verificationCurrent: boolean;
   verificationExpiresAt?: string;
+  reconciledQuantity?: number;
+  custodyConfirmedAt?: string;
+  eligibilityCheckedAt?: string;
+  eligibilityReasons?: string[];
+  custodyRecords?: CustodyRecord[];
+  documents?: AssetDocument[];
   valuations?: Valuation[];
   reviews: {
     decision: Decision;
@@ -53,12 +82,18 @@ export type LotInput = Pick<Lot, "receiptNumber" | "category" | "quantity" | "gr
   & { assetName?: string; assetIdentifier?: string; custodyType?: CustodyType; custodyLocation?: string };
 export type ReviewInput = Pick<Lot["reviews"][number], "decision" | "reason" | "inspectedAt" | "inspectionEvidenceId">;
 export type ValuationInput = Pick<Valuation, "market" | "source" | "observedOn" | "priceKoboPerUnit" | "approvedValueKobo">;
+export type CustodyInput = Pick<CustodyRecord, "action" | "quantity" | "unit" | "facilityName" | "facilityReference" | "reference" | "note">;
+export type DocumentInput = Pick<AssetDocument, "type" | "reference" | "evidenceHash">;
+export type EligibilityResult = { eligible: boolean; reasons: string[]; checkedAt?: string };
 
 export type InventoryClient = {
   list(): Promise<Lot[]>;
   register(input: LotInput): Promise<Lot>;
   review(id: string, input: ReviewInput): Promise<Lot>;
   value(id: string, input: ValuationInput): Promise<Lot>;
+  recordDocument(id: string, input: DocumentInput): Promise<Lot>;
+  recordCustody(id: string, input: CustodyInput): Promise<Lot>;
+  checkEligibility(id: string): Promise<EligibilityResult>;
   prepareProof(id: string): Promise<StellarProof>;
   recordProof(id: string, transactionHash: string): Promise<Lot>;
 };
@@ -97,6 +132,9 @@ export function liveInventory(api: string, key: string): InventoryClient & { ses
     register: (input) => request("lots", input),
     review: (id, input) => request(`lots/${encodeURIComponent(id)}/reviews`, input),
     value: (id, input) => request(`lots/${encodeURIComponent(id)}/valuations`, input),
+    recordDocument: (id, input) => request(`lots/${encodeURIComponent(id)}/documents`, input),
+    recordCustody: (id, input) => request(`lots/${encodeURIComponent(id)}/custody`, input),
+    checkEligibility: (id) => request(`lots/${encodeURIComponent(id)}/eligibility/check`, {}),
     prepareProof: (id) => request(`lots/${encodeURIComponent(id)}/stellar-proof`),
     recordProof: (id, transactionHash) => request(`lots/${encodeURIComponent(id)}/stellar-proof`, { transactionHash }),
   };
@@ -112,6 +150,10 @@ export async function connectInventory(api: string, key: string, selectedRole: R
 }
 export const inventoryCategories = {
   maize: { label: "Maize", unit: "kg", priceUnit: "kilogram", conditionLabel: "Grade" },
+  agricultural_commodity: { label: "Agricultural commodity", unit: "kg", priceUnit: "kilogram", conditionLabel: "Grade", identifierLabel: "Commodity reference" },
+  precious_metal: { label: "Precious metal", unit: "unit", priceUnit: "unit", conditionLabel: "Purity", identifierLabel: "Asset reference" },
+  collectible: { label: "Collectible", unit: "unit", priceUnit: "unit", conditionLabel: "Condition", identifierLabel: "Asset reference" },
+  real_estate: { label: "Real estate", unit: "unit", priceUnit: "unit", conditionLabel: "Condition", identifierLabel: "Property reference" },
   packaged_goods: { label: "Packaged goods", unit: "unit", priceUnit: "unit", conditionLabel: "Condition", identifierLabel: "Batch ID" },
   spare_parts: { label: "Spare parts", unit: "unit", priceUnit: "unit", conditionLabel: "Condition", identifierLabel: "SKU or part number" },
   equipment: { label: "Equipment", unit: "unit", priceUnit: "unit", conditionLabel: "Condition", identifierLabel: "Serial number" },

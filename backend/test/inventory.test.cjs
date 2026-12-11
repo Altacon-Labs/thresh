@@ -6,7 +6,7 @@ const { validate } = require("class-validator");
 const { InventoryGuard } = require("../dist/modules/inventory/inventory.guard.js");
 const { InventoryActors } = require("../dist/modules/inventory/inventory-actors.js");
 const { InventoryService } = require("../dist/modules/inventory/inventory.service.js");
-const { RegisterLotDto, ReviewLotDto, RecordValuationDto, RecordStellarProofDto } = require("../dist/modules/inventory/inventory.dto.js");
+const { RegisterLotDto, ReviewLotDto, RecordValuationDto, RecordStellarProofDto, RecordCustodyDto, RecordDocumentDto } = require("../dist/modules/inventory/inventory.dto.js");
 
 const scope = { workspaceId: "pilot" };
 const account = "GBXFXNDLV4LSWA4VB7YIL5GBD7BVNR22SGBTDKMO2SBZZHDXSKZYCP7L";
@@ -95,6 +95,70 @@ test("request DTOs reject invalid dates, token hashes, quantities and optional v
   assert((await check(RecordValuationDto, { ...value, approvedValueKobo: null })).includes("approvedValueKobo"));
   assert.deepEqual(await check(RecordStellarProofDto, { transactionHash: hash }), []);
   assert((await check(RecordStellarProofDto, { transactionHash: "bad" })).includes("transactionHash"));
+});
+
+test("Phase 2 custody and document DTOs validate operational evidence", async () => {
+  const custody = Object.assign(new RecordCustodyDto(), {
+    action: "withdrawal", quantity: 500, unit: "kg", facilityName: "Pilot Warehouse",
+    facilityReference: "WH-NG-001", reference: "MOV-001", note: "Customer release",
+  });
+  assert.deepEqual(await validate(custody), []);
+
+  const invalidCustody = (await validate(Object.assign(new RecordCustodyDto(), { ...custody, quantity: -1 }))).map((entry) => entry.property);
+  assert(invalidCustody.includes("quantity"));
+
+  const document = Object.assign(new RecordDocumentDto(), {
+    type: "warehouse_receipt", reference: "WR-001", evidenceHash: "a".repeat(64),
+  });
+  assert.deepEqual(await validate(document), []);
+  const invalidDocument = (await validate(Object.assign(new RecordDocumentDto(), { ...document, evidenceHash: "short" }))).map((entry) => entry.property);
+  assert(invalidDocument.includes("evidenceHash"));
+});
+
+test("Phase 2 custody reconciliation rejects withdrawals below zero", async () => {
+  const lot = {
+    id, _id: id, ...scope, category: "maize", commodity: "maize", quantityKg: 100,
+    reconciledQuantityKg: 100, grade: "Grade A", receiptNumber: "WH-02", custodyRecords: [],
+    documents: [], valuations: [], reviews: [], status: "verified", receiptEvidenceId: "receipt",
+  };
+  const model = {
+    findOne: () => ({ exec: async () => lot }),
+    findOneAndUpdate: (_filter, update) => ({ exec: async () => {
+      Object.assign(lot, update.$set ?? {});
+      if (update.$push?.custodyRecords) lot.custodyRecords.push(update.$push.custodyRecords);
+      return lot;
+    } }),
+  };
+  const service = new InventoryService(model);
+  const custodian = { ...scope, id: "custodian-1", role: "custodian" };
+
+  await assert.rejects(service.recordCustody(custodian, id, {
+    action: "withdrawal", quantity: 101, unit: "kg", facilityName: "Pilot Warehouse", reference: "MOV-001",
+  }), { name: "ConflictException" });
+
+  await assert.doesNotReject(service.recordCustody(custodian, id, {
+    action: "deposit", quantity: 25, unit: "kg", facilityName: "Pilot Warehouse", reference: "MOV-002",
+  }));
+  assert.equal(lot.reconciledQuantityKg, 125);
+});
+
+test("Phase 2 eligibility reports missing evidence and custody prerequisites", async () => {
+  const lot = {
+    id, _id: id, ...scope, category: "maize", quantityKg: 100, reconciledQuantityKg: 100,
+    status: "verified", documents: [], valuations: [], custodyConfirmedAt: undefined,
+  };
+  const model = {
+    findOne: () => ({ exec: async () => lot }),
+    findOneAndUpdate: (_filter, update) => ({ exec: async () => {
+      Object.assign(lot, update.$set ?? {});
+      return lot;
+    } }),
+  };
+  const service = new InventoryService(model);
+  const result = await service.checkEligibility(lender, id);
+  assert.equal(result.eligible, false);
+  assert(result.reasons.includes("Custody confirmation is required"));
+  assert(result.reasons.includes("Supporting documents are required"));
 });
 
 test("non-commodity valuation uses item counts and rejects a kilogram quote", async () => {

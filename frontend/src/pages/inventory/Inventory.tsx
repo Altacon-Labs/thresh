@@ -418,7 +418,32 @@ export default function Inventory() {
               <p>{selectedCustody.label}{selected.custodyLocation ? ` · ${selected.custodyLocation}` : ""}</p>
               <p>{selectedCustody.evidence} {selected.receiptEvidenceId}</p>
               {selected.verificationExpiresAt && <p>Verification expires {new Date(selected.verificationExpiresAt).toLocaleString()}</p>}
+              {selected.reconciledQuantity !== undefined && (
+                <p>Reconciled quantity {selected.reconciledQuantity.toLocaleString()} {selected.unit}</p>
+              )}
+              {selected.custodyConfirmedAt && (
+                <p>Custody confirmed {new Date(selected.custodyConfirmedAt).toLocaleString()}</p>
+              )}
               </div>
+              <section className="workspace-inset space-y-2">
+                <h3 className="font-semibold">Custody and evidence</h3>
+                {(selected.documents?.length ?? 0) === 0 && <p>No supporting documents recorded.</p>}
+                {selected.documents?.map((document) => (
+                  <p key={document.id}>{document.type}: {document.reference}</p>
+                ))}
+                {(selected.custodyRecords?.length ?? 0) === 0 && <p>No custody movements recorded.</p>}
+                {selected.custodyRecords?.map((record) => (
+                  <p key={record.id}>{record.action} · {record.quantity.toLocaleString()} {record.unit} · {record.facilityName} · {record.reference}</p>
+                ))}
+                {actor.role === "lender" && (
+                  <button type="button" className="workspace-button secondary" disabled={busy} onClick={() => {
+                    void run(async () => {
+                      const result = await client.checkEligibility(selected.id);
+                      setNotice(result.eligible ? "Asset is eligible for tokenization review." : `Eligibility review: ${result.reasons.join(". ")}.`);
+                    });
+                  }}>Check eligibility</button>
+                )}
+              </section>
               <section className="workspace-inset space-y-4">
                 <h3 className="font-semibold">Asset valuation</h3>
                 <ValuationPanel key={selected.id} valuations={selected.valuations ?? []} grade={selected.grade}

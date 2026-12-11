@@ -5,6 +5,7 @@ export type InventoryPermission =
   | 'assets.submit'
   | 'assets.verify'
   | 'assets.valuate'
+  | 'assets.approve_eligibility'
   | 'custody.confirm'
   | 'accounts.manage'
   | 'marketplace.browse';
@@ -20,6 +21,7 @@ export const rolePermissions: Record<typeof inventoryRoles[number], readonly Inv
     'assets.submit',
     'assets.verify',
     'assets.valuate',
+    'assets.approve_eligibility',
     'custody.confirm',
     'accounts.manage',
     'marketplace.browse',

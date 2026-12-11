@@ -1,4 +1,4 @@
-import { custodyOptions, inventoryCategories, roleLabels, type Actor, type Category, type InventoryClient, type Lot, type Role } from "./inventoryClient.ts";
+import { custodyOptions, inventoryCategories, roleLabels, type Actor, type Category, type CustodyInput, type DocumentInput, type InventoryClient, type Lot, type Role } from "./inventoryClient.ts";
 
 const day = 86_400_000;
 const markets = ["Kano", "Kaduna", "Ibadan", "Jos", "Minna", "Makurdi"];
@@ -7,8 +7,12 @@ const sampleAssets = {
   packaged_goods: { name: "Packaged detergent", basePrice: 125_000, priceStep: 1_000, identifier: "BATCH" },
   spare_parts: { name: "Water pump impellers", basePrice: 850_000, priceStep: 4_500, identifier: "PART" },
   equipment: { name: "Commercial air compressor", basePrice: 85_000_000, priceStep: 250_000, identifier: "SERIAL" },
+  agricultural_commodity: { name: "Sorghum", basePrice: 38_000, priceStep: 600, identifier: "COMMODITY" },
+  precious_metal: { name: "Gold bar", basePrice: 80_000_000, priceStep: 400_000, identifier: "GOLD" },
+  collectible: { name: "Authenticated stamp", basePrice: 4_500_000, priceStep: 50_000, identifier: "COLLECTIBLE" },
+  real_estate: { name: "Property interest", basePrice: 250_000_000, priceStep: 1_000_000, identifier: "PROPERTY" },
 } as const;
-const sampleCategories: Category[] = ["maize", "packaged_goods", "spare_parts", "equipment"];
+const sampleCategories: Category[] = ["maize", "agricultural_commodity", "packaged_goods", "spare_parts", "equipment", "precious_metal", "collectible", "real_estate"];
 
 export function demoActor(role: Role): Actor {
   return { id: `demo-${role}`, role };
@@ -171,6 +175,54 @@ export function createDemoInventory(clock = Date.now) {
             recordedAt: new Date(now).toISOString() });
         }
         return structuredClone(lot);
+      },
+      async recordDocument(id, input: DocumentInput) {
+        roleRequired(role, "warehouse");
+        const lot = find(id);
+        lot.documents ??= [];
+        lot.documents.push({
+          id: `${id}-document-${lot.documents.length}`,
+          type: input.type,
+          reference: input.reference,
+          evidenceHash: input.evidenceHash,
+          uploadedBy: "demo-warehouse",
+          recordedAt: new Date(clock()).toISOString(),
+        });
+        return structuredClone(lot);
+      },
+      async recordCustody(id, input: CustodyInput) {
+        roleRequired(role, "warehouse");
+        const lot = find(id);
+        lot.custodyRecords ??= [];
+        lot.reconciledQuantity ??= lot.quantity;
+        if (input.unit !== lot.unit) throw new Error(`Use the asset quantity unit: ${lot.unit}`);
+        if (input.action === "deposit") lot.reconciledQuantity += input.quantity;
+        if (input.action === "withdrawal") lot.reconciledQuantity -= input.quantity;
+        if (input.action === "adjustment") lot.reconciledQuantity = input.quantity;
+        if (lot.reconciledQuantity < 0) throw new Error("Custody reconciliation cannot produce a negative quantity.");
+        if (input.action === "confirmation") lot.custodyConfirmedAt = new Date(clock()).toISOString();
+        lot.custodyRecords.push({
+          id: `${id}-custody-${lot.custodyRecords.length}`,
+          ...input,
+          countryCode: lot.countryCode ?? "NG",
+          custodianActorId: "demo-custodian",
+          recordedAt: new Date(clock()).toISOString(),
+        });
+        return structuredClone(lot);
+      },
+      async checkEligibility(id) {
+        roleRequired(role, "lender");
+        const lot = find(id);
+        const reasons = [] as string[];
+        if (!lot.verificationCurrent) reasons.push("A current verification is required");
+        if (!lot.custodyConfirmedAt) reasons.push("Custody confirmation is required");
+        if (!lot.valuations?.length) reasons.push("A valuation is required");
+        if (!lot.documents?.length) reasons.push("Supporting documents are required");
+        if ((lot.reconciledQuantity ?? lot.quantity) <= 0) reasons.push("A reconciled positive quantity is required");
+        const checkedAt = new Date(clock()).toISOString();
+        lot.eligibilityCheckedAt = checkedAt;
+        lot.eligibilityReasons = reasons;
+        return { eligible: reasons.length === 0, reasons, checkedAt };
       },
       async prepareProof() {
         throw new Error("Demo mode does not submit Stellar transactions.");

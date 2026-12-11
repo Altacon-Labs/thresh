@@ -48,7 +48,7 @@ test("market activity sums the latest inventory values and groups observations b
 test("public Explore contains illustrative quotes without evidence or approved values", () => {
   const lots = publicExploreLots();
   assert.equal(lots.length, 8);
-  assert.equal(new Set(lots.map((lot) => lot.category)).size, 4);
+  assert.equal(new Set(lots.map((lot) => lot.category)).size, 8);
   assert.equal(marketQuotes(lots).length, 8);
   for (const lot of lots) {
     assert.match(lot.id, /^example-/);
@@ -124,7 +124,10 @@ test("demo seed includes 24 unique lots, realistic statuses and chart histories"
   const lots = demoLots(now);
   assert.equal(lots.length, 24);
   assert.equal(new Set(lots.map((lot) => lot.receiptNumber)).size, 24);
-  assert.deepEqual(new Set(lots.map((lot) => lot.category)), new Set(["maize", "packaged_goods", "spare_parts", "equipment"]));
+  assert.deepEqual(new Set(lots.map((lot) => lot.category)), new Set([
+    "maize", "agricultural_commodity", "packaged_goods", "spare_parts", "equipment",
+    "precious_metal", "collectible", "real_estate",
+  ]));
   assert.deepEqual(new Set(lots.map((lot) => lot.custodyType)), new Set(["warehouse", "owner_site", "third_party"]));
   assert.deepEqual(new Set(lots.map((lot) => lot.status)), new Set(["pending", "verified", "rejected", "revoked"]));
   assert(lots.some((lot) => lot.status === "verified" && !lot.verificationCurrent));

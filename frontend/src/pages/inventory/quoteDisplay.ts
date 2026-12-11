@@ -1,7 +1,14 @@
 import type { Category } from "./inventoryClient";
 
 export const categoryMarks: Record<Category, string> = {
-  maize: "M", packaged_goods: "PG", spare_parts: "SP", equipment: "EQ",
+  maize: "M",
+  agricultural_commodity: "AC",
+  packaged_goods: "PG",
+  spare_parts: "SP",
+  equipment: "EQ",
+  precious_metal: "PM",
+  collectible: "CO",
+  real_estate: "RE",
 };
 
 export function quoteChange(change: number | null) {

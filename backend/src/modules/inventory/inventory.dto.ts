@@ -1,4 +1,4 @@
-import { Equals, IsIn, IsISO8601, IsInt, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsISO8601, IsInt, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { categories, custodyTypes, CustodyType, InventoryCategory } from './inventory-category';
 
 export class RegisterLotDto {
@@ -10,9 +10,27 @@ export class RegisterLotDto {
   @IsIn(categories)
   category?: InventoryCategory;
 
-  @ValidateIf((dto, value) => dto.category === undefined || value !== undefined)
-  @Equals('maize')
-  commodity?: 'maize';
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(80)
+  commodity?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[A-Z]{2}$/)
+  countryCode?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/\S/)
+  @MaxLength(80)
+  timeZone?: string;
 
   @ValidateIf((dto, value) => dto.category === undefined || value !== undefined)
   @IsInt()
@@ -114,4 +132,9 @@ export class RecordValuationDto {
   @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)
   approvedValueKobo?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode?: string;
 }

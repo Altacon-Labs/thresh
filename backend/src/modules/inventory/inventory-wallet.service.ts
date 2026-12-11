@@ -10,7 +10,15 @@ import { verifyStellarSignature } from './stellar-signature';
 
 const challengeLifetimeMs = 5 * 60 * 1000;
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
-const roleNames = { warehouse: 'Asset operator', verifier: 'Verifier', lender: 'Lender' } as const;
+const roleNames = {
+  asset_owner: 'Asset owner',
+  warehouse: 'Asset operator',
+  verifier: 'Verifier',
+  custodian: 'Custodian',
+  lender: 'Institution / lender',
+  administrator: 'Platform administrator',
+  investor: 'Consumer / investor',
+} as const;
 
 @Injectable()
 export class InventoryWalletService {

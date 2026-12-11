@@ -19,7 +19,10 @@ export function stellarWallet(): StellarSigner {
       if (result.error || !result.signedMessage) {
         throw new Error(result.error?.message || "The wallet signature was not approved.");
       }
-      return { signature: result.signedMessage, signerAddress: result.signerAddress };
+      const signature = typeof result.signedMessage === "string"
+        ? result.signedMessage
+        : btoa(Array.from(result.signedMessage, (byte) => String.fromCharCode(byte)).join(""));
+      return { signature, signerAddress: result.signerAddress };
     },
   };
 }

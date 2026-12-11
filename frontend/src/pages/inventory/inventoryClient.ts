@@ -6,6 +6,7 @@ export type Valuation = {
   priceKoboPerUnit: number;
   estimatedValueKobo: number;
   approvedValueKobo?: number;
+  currencyCode?: string;
   recordedAt: string;
 };
 export type Decision = "verified" | "rejected" | "revoked";
@@ -29,6 +30,9 @@ export type Lot = {
   receiptEvidenceId: string;
   custodyType: CustodyType;
   custodyLocation?: string;
+  countryCode?: string;
+  currencyCode?: string;
+  timeZone?: string;
   status: "pending" | Decision;
   verificationCurrent: boolean;
   verificationExpiresAt?: string;

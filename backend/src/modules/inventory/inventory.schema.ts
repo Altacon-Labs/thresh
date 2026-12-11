@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import { categories, custodyTypes, CustodyType, InventoryCategory } from './inventory-category';
+import { assetLifecycleStatuses, AssetLifecycleStatus } from './inventory-lifecycle';
 
 @Schema({ _id: false })
 export class InventoryReview {
@@ -58,6 +59,27 @@ export class InventoryValuation {
   @Prop({ required: true })
   actorId: string;
 
+  @Prop({ type: String, match: /^[A-Z]{3}$/ })
+  currencyCode?: string;
+
+  @Prop({ required: true })
+  recordedAt: Date;
+}
+
+@Schema({ _id: false })
+export class InventoryLifecycleEvent {
+  @Prop({ type: String, required: true, enum: [...assetLifecycleStatuses] })
+  previousStatus: AssetLifecycleStatus;
+
+  @Prop({ type: String, required: true, enum: [...assetLifecycleStatuses] })
+  nextStatus: AssetLifecycleStatus;
+
+  @Prop({ required: true })
+  actorId: string;
+
+  @Prop({ required: true })
+  reason: string;
+
   @Prop({ required: true })
   recordedAt: Date;
 }
@@ -76,8 +98,17 @@ export class InventoryLot {
   @Prop({ type: String, enum: [...categories] })
   category?: InventoryCategory;
 
-  @Prop({ type: String, enum: ['maize'] })
-  commodity?: 'maize';
+  @Prop()
+  commodity?: string;
+
+  @Prop({ type: String, match: /^[A-Z]{2}$/ })
+  countryCode?: string;
+
+  @Prop({ type: String, match: /^[A-Z]{3}$/ })
+  currencyCode?: string;
+
+  @Prop()
+  timeZone?: string;
 
   @Prop()
   quantityKg?: number;
@@ -103,8 +134,8 @@ export class InventoryLot {
   @Prop()
   custodyLocation?: string;
 
-  @Prop({ type: String, required: true, enum: ['pending', 'verified', 'rejected', 'revoked'], default: 'pending' })
-  status: 'pending' | 'verified' | 'rejected' | 'revoked';
+  @Prop({ type: String, required: true, enum: [...assetLifecycleStatuses], default: 'pending' })
+  status: AssetLifecycleStatus;
 
   @Prop()
   verificationExpiresAt?: Date;
@@ -114,6 +145,9 @@ export class InventoryLot {
 
   @Prop({ type: [SchemaFactory.createForClass(InventoryValuation)], default: [] })
   valuations: InventoryValuation[];
+
+  @Prop({ type: [SchemaFactory.createForClass(InventoryLifecycleEvent)], default: [] })
+  lifecycleEvents: InventoryLifecycleEvent[];
 }
 
 export type InventoryLotDocument = HydratedDocument<InventoryLot>;

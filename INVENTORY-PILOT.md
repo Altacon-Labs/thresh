@@ -12,7 +12,7 @@ Thresh supports maize, packaged goods, spare parts, and equipment held at an own
    ```
 
    Pass the funded verifier's Testnet public G-address after `--` to enable live Stellar proofs. Copy the emitted `INVENTORY_ACTORS_JSON` line into `backend/.env` and share the original keys individually.
-3. Run `npm run dev` from `backend`. The API defaults to port 3000 and exposes Swagger at the server root.
+3. Run `npm run dev` from `backend`. The API defaults to port 3000 and exposes Swagger at the server root. Set `THRESH_DEFAULT_COUNTRY`, `THRESH_DEFAULT_CURRENCY`, and `THRESH_DEFAULT_TIME_ZONE` to configure an operating jurisdiction. Nigeria (`NG`, `NGN`, `Africa/Lagos`) is the initial default; asset API payloads can override country and currency per record.
 4. From `frontend`, run `npm install` and `npm run dev`. Open Vite's URL and select **Sign in**. Choose **Asset operator**, **Verifier**, or **Lender**, then enter the corresponding key. To change the API URL, copy `frontend/.env.example` to `frontend/.env` and edit it before starting Vite. Set `VITE_WORKSPACE_CONTACT_EMAIL` to show a contact link under **Request access**. A workspace administrator issues keys.
 
 The actor configuration is a JSON array with `id`, `workspaceId`, and `role`, plus `tokenHash` for access-key sign-in, `walletAddress` for wallet sign-in, or both. The API uses the existing `warehouse` role value for the Asset operator role. Participants in a workspace share the workspace ID and have distinct actor IDs and credentials. Rotate a key by replacing its hash and restarting the API. Keep keys and database credentials out of source control. Use HTTPS outside localhost.

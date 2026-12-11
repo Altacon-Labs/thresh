@@ -3,7 +3,15 @@ import { ConfigService } from '@nestjs/config';
 import { createHash } from 'node:crypto';
 import { stellarPublicKey } from './stellar-signature';
 
-export const inventoryRoles = ['warehouse', 'verifier', 'lender'] as const;
+export const inventoryRoles = [
+  'asset_owner',
+  'warehouse',
+  'verifier',
+  'custodian',
+  'lender',
+  'administrator',
+  'investor',
+] as const;
 
 export interface InventoryActor {
   id: string;

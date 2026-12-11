@@ -4,12 +4,15 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import axios from 'axios';
+import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { isObjectIdOrHexString, Model } from 'mongoose';
 import { inventoryUnit } from './inventory-category';
 import { RecordValuationDto, RegisterLotDto, ReviewLotDto } from './inventory.dto';
 import { InventoryActor } from './inventory.guard';
 import { InventoryLot, InventoryLotDocument } from './inventory.schema';
+import { resolveJurisdiction, resolveJurisdictionForConfig } from './inventory-jurisdiction';
+import { hasInventoryPermission } from './inventory-permissions';
 
 const inspectionValidityMs = 30 * 24 * 60 * 60 * 1000;
 const stellarHorizon = 'https://horizon-testnet.stellar.org';
@@ -17,7 +20,10 @@ const stellarDataName = 'versei.inspection.v1';
 
 @Injectable()
 export class InventoryService {
-  constructor(@InjectModel(InventoryLot.name) private readonly lots: Model<InventoryLot>) {}
+  constructor(
+    @InjectModel(InventoryLot.name) private readonly lots: Model<InventoryLot>,
+    private readonly config?: ConfigService,
+  ) {}
 
   async list(actor: InventoryActor) {
     const lots = await this.lots.find({ workspaceId: actor.workspaceId }).sort({ createdAt: -1 }).exec();
@@ -25,9 +31,14 @@ export class InventoryService {
   }
 
   async register(actor: InventoryActor, dto: RegisterLotDto) {
-    if (actor.role !== 'warehouse') throw new ForbiddenException('Asset operator access is required');
+    if (!hasInventoryPermission(actor, 'assets.register')) throw new ForbiddenException('Asset owner or operator access is required');
 
     const category = dto.category ?? 'maize';
+    const jurisdiction = resolveJurisdictionForConfig(
+      dto.countryCode ?? this.config?.get<string>('THRESH_DEFAULT_COUNTRY'),
+      dto.currencyCode ?? this.config?.get<string>('THRESH_DEFAULT_CURRENCY'),
+      dto.timeZone ?? this.config?.get<string>('THRESH_DEFAULT_TIME_ZONE'),
+    );
     const quantity = dto.category === undefined ? dto.quantityKg : dto.quantity;
     if (dto.category === undefined ? dto.quantity !== undefined : dto.quantityKg !== undefined || dto.commodity !== undefined) {
       throw new BadRequestException('Use one inventory registration format');
@@ -50,6 +61,9 @@ export class InventoryService {
               ? dto.assetIdentifier.trim().toUpperCase() : dto.assetIdentifier.trim(),
           }),
         receiptEvidenceId: dto.receiptEvidenceId,
+        countryCode: jurisdiction.countryCode,
+        currencyCode: jurisdiction.currencyCode,
+        timeZone: jurisdiction.timeZone,
         custodyType: dto.custodyType,
         custodyLocation: dto.custodyLocation?.trim(),
         workspaceId: actor.workspaceId,
@@ -68,7 +82,7 @@ export class InventoryService {
   }
 
   async review(actor: InventoryActor, id: string, dto: ReviewLotDto) {
-    if (actor.role !== 'verifier') throw new ForbiddenException('Verifier access is required');
+    if (!hasInventoryPermission(actor, 'assets.verify')) throw new ForbiddenException('Verifier access is required');
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
 
     const now = new Date();
@@ -83,12 +97,20 @@ export class InventoryService {
     }
 
     const scope = { _id: id, workspaceId: actor.workspaceId };
+    const current = await this.lots.findOne(scope).select('status').lean().exec();
     const update = {
       $set: {
         status: dto.decision,
         ...(dto.decision === 'verified' ? { verificationExpiresAt: expiresAt } : {}),
       },
       $push: {
+        lifecycleEvents: {
+          previousStatus: current?.status ?? 'pending',
+          nextStatus: dto.decision,
+          actorId: actor.id,
+          reason: dto.reason.trim(),
+          recordedAt: now,
+        },
         reviews: {
           decision: dto.decision,
           actorId: actor.id,
@@ -125,16 +147,22 @@ export class InventoryService {
   }
 
   async recordValuation(actor: InventoryActor, id: string, dto: RecordValuationDto) {
-    if (actor.role !== 'lender') throw new ForbiddenException('Lender access is required');
+    if (!hasInventoryPermission(actor, 'assets.valuate')) throw new ForbiddenException('Lender access is required');
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
 
     const now = new Date();
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Lagos' }).format(now);
-    if (dto.observedOn > today) throw new BadRequestException('The reference price date cannot be in the future');
-
     const scope = { _id: id, workspaceId: actor.workspaceId };
     const lot = await this.lots.findOne(scope).exec();
     if (!lot) throw new NotFoundException('Inventory lot not found');
+
+    const timeZone = lot.timeZone
+      ?? resolveJurisdictionForConfig(
+        this.config?.get<string>('THRESH_DEFAULT_COUNTRY'),
+        this.config?.get<string>('THRESH_DEFAULT_CURRENCY'),
+        this.config?.get<string>('THRESH_DEFAULT_TIME_ZONE'),
+      ).timeZone;
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone }).format(now);
+    if (dto.observedOn > today) throw new BadRequestException('The reference price date cannot be in the future');
 
     const source = dto.source.trim();
     const market = dto.market.trim();
@@ -156,7 +184,9 @@ export class InventoryService {
       { ...scope, status: 'verified', verificationExpiresAt: { $gt: new Date() }, 'valuations.id': { $ne: valuationId } },
       { $push: { valuations: {
         id: valuationId, source, market, observedOn: dto.observedOn, priceKoboPerUnit,
-        approvedValueKobo: dto.approvedValueKobo, estimatedValueKobo, actorId: actor.id, recordedAt: now,
+        approvedValueKobo: dto.approvedValueKobo, estimatedValueKobo, actorId: actor.id,
+        currencyCode: dto.currencyCode ?? lot.currencyCode ?? resolveJurisdiction(lot.countryCode).currencyCode,
+        recordedAt: now,
       } } },
       { new: true, runValidators: true },
     ).exec();
@@ -212,7 +242,7 @@ export class InventoryService {
   }
 
   private async stellarProofContext(actor: InventoryActor, id: string) {
-    if (actor.role !== 'verifier' || !actor.stellarAccount) {
+    if (!hasInventoryPermission(actor, 'assets.verify') || !actor.stellarAccount) {
       throw new ForbiddenException('A verifier with a configured Stellar Testnet account is required');
     }
     if (!isObjectIdOrHexString(id)) throw new NotFoundException('Inventory lot not found');
@@ -255,6 +285,9 @@ export class InventoryService {
       receiptEvidenceId: lot.receiptEvidenceId,
       custodyType: lot.custodyType ?? 'warehouse',
       custodyLocation: lot.custodyLocation,
+      countryCode: lot.countryCode,
+      currencyCode: lot.currencyCode,
+      timeZone: lot.timeZone,
       category,
       assetName: lot.assetName ?? 'Maize',
       assetIdentifier: lot.assetIdentifier,

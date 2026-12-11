@@ -1,6 +1,6 @@
 # Thresh on Stellar
 
-Thresh helps lenders review physical assets as potential collateral. An asset operator records what the asset is, where it is held, and what evidence supports the record. An independent verifier checks it, and a lender records a sourced price and optional approved valuation. A verifier can also anchor an inspection digest on Stellar Testnet.
+Thresh helps institutional participants register, verify, custody, value and distribute real-world assets. Nigeria is the initial operating profile, but jurisdiction, currency, timezone and category configuration are separate from the core asset lifecycle. An asset operator records what the asset is, where it is held, and what evidence supports the record. An independent verifier checks it, and a lender records a sourced price and optional approved valuation. A verifier can also anchor an inspection digest on Stellar Testnet.
 
 Assets can stay at the **owner’s site**, with a **third-party custodian**, or in a **warehouse**. For example, register a generator at a workshop using its serial number and invoice reference.
 
@@ -11,7 +11,7 @@ Assets can stay at the **owner’s site**, with a **third-party custodian**, or 
 | Spare parts | Item count, SKU or part number, and condition | NGN per item |
 | Equipment | One item per serial number, with condition | NGN per item |
 
-Existing maize receipts, valuations, and Stellar proof references work with the same database.
+Existing maize receipts, valuations, and Stellar proof references work with the same database. The API retains `kobo` and `NGN` compatibility fields while new asset records may carry ISO country and currency codes.
 
 ## How Thresh works
 

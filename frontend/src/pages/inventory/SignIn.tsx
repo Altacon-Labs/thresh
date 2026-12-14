@@ -118,7 +118,7 @@ export default function SignIn({ api, initialRole, initialMode = "sign-in", cont
             <h3>Get a workspace access key</h3>
             <p>Ask your workspace administrator to link your Stellar public address or issue an access key
               {role ? ` for the ${roleLabels[role]} role` : ""}.</p>
-            {accessEmail && /^[a-z0-9._+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/i.test(accessEmail) && (
+            {accessEmail && /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(accessEmail) && (
               <a className="workspace-button inline-flex items-center" href={`mailto:${accessEmail}?subject=${encodeURIComponent(
                 role ? `Thresh access request – ${roleLabels[role]}` : "Thresh access request",
               )}`}>Email workspace administrator</a>
